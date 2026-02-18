@@ -1318,15 +1318,20 @@ def find_compatible_op_overload(
     if len(op_trace_dispatch_mode.traced_ops) < 1:
         raise AssertionError("Expected at least 1 traced op, got 0")
 
-    new_op_overload = op_trace_dispatch_mode.traced_ops[0]
-    if not isinstance(new_op_overload, torch._ops.OpOverload):
-        raise AssertionError(f"Expected OpOverload, got {type(new_op_overload)}")
-    if new_op_overload.overloadpacket != op:
-        raise AssertionError(
-            f"Expected same OpOverload packet, got {new_op_overload.overloadpacket} != {op}"
-        )
+    # traced_ops may contain intermediate ops (e.g. aten.scalar_tensor)
+    # dispatched by the target op's implementation before the target itself.
+    for traced_op in op_trace_dispatch_mode.traced_ops:
+        if (
+            isinstance(traced_op, torch._ops.OpOverload)
+            and traced_op.overloadpacket == op
+        ):
+            return traced_op
 
-    return new_op_overload
+    raise RuntimeError(
+        f"find_compatible_op_overload: no OpOverload matching "
+        f"{op} found in traced_ops {op_trace_dispatch_mode.traced_ops}. "
+        f"This may indicate an unsupported op or a bug in type promotion."
+    )
 
 
 class _TypePromotionInterpreter(torch.fx.Interpreter):
